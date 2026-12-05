@@ -1,0 +1,1158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>CBT Exam Portal — Telegram Mini App</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Devanagari:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', 'Noto Sans Devanagari', sans-serif;
+      background-color: #f1f5f9;
+      color: #0f172a;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    /* Authentic SSC / Railway TCS iON Palette Shapes */
+    .palette-not-visited {
+      background-color: #e2e8f0;
+      color: #334155;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+    }
+    .palette-not-answered {
+      background-color: #ef4444;
+      color: #ffffff;
+      border: 1px solid #dc2626;
+      border-radius: 6px 6px 14px 14px;
+    }
+    .palette-answered {
+      background-color: #16a34a;
+      color: #ffffff;
+      border: 1px solid #15803d;
+      border-radius: 14px 14px 6px 6px;
+    }
+    .palette-marked {
+      background-color: #7c3aed;
+      color: #ffffff;
+      border: 1px solid #6d28d9;
+      border-radius: 9999px;
+    }
+    .palette-marked-answered {
+      background-color: #7c3aed;
+      color: #ffffff;
+      border: 2px solid #22c55e;
+      border-radius: 9999px;
+      position: relative;
+    }
+    .palette-marked-answered::after {
+      content: "✔";
+      position: absolute;
+      bottom: -3px;
+      right: -3px;
+      background: #16a34a;
+      color: #fff;
+      font-size: 9px;
+      width: 14px;
+      height: 14px;
+      border-radius: 9999px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid #fff;
+    }
+    .palette-active {
+      box-shadow: 0 0 0 3px #2563eb;
+      transform: scale(1.06);
+    }
+
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #94a3b8;
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- LOADING SCREEN -->
+  <div id="screen-loading" class="flex-1 flex flex-col items-center justify-center p-6 text-center">
+    <div class="w-12 h-12 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mb-4"></div>
+    <h2 class="text-lg font-bold text-slate-800">Loading CBT Assessment Engine...</h2>
+    <p id="loading-sub" class="text-sm text-slate-500 mt-1">Fetching question paper & configuration</p>
+  </div>
+
+  <!-- ERROR SCREEN -->
+  <div id="screen-error" class="hidden flex-1 flex flex-col items-center justify-center p-6 text-center">
+    <div class="bg-white border border-red-200 rounded-2xl shadow-sm p-6 max-w-md w-full">
+      <div class="w-12 h-12 rounded-full bg-red-100 text-red-600 flex items-center justify-center mx-auto mb-3 text-2xl font-bold">!</div>
+      <h2 class="text-lg font-bold text-slate-900">Unable to Load Test</h2>
+      <p id="error-message" class="text-sm text-slate-600 mt-2">Quiz ID is missing or invalid.</p>
+      <button onclick="window.location.reload()" class="mt-5 w-full py-2.5 px-4 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl transition">
+        Retry
+      </button>
+    </div>
+  </div>
+
+  <!-- MODE SWITCHER / INSTRUCTIONS SCREEN -->
+  <div id="screen-lobby" class="hidden flex-1 flex flex-col max-w-3xl w-full mx-auto p-4 sm:p-6">
+    <div class="bg-gradient-to-r from-blue-900 via-blue-800 to-indigo-900 text-white rounded-2xl p-5 shadow-md">
+      <div class="flex items-center justify-between gap-2">
+        <span id="lobby-quiz-id" class="px-2.5 py-1 bg-white/15 rounded-md text-xs font-mono font-semibold tracking-wider">QZ0000</span>
+        <span id="lobby-topic" class="px-2.5 py-1 bg-amber-400/20 text-amber-200 rounded-md text-xs font-semibold">General</span>
+      </div>
+      <h1 id="lobby-title" class="text-xl sm:text-2xl font-extrabold mt-3 leading-snug">CBT Practice Examination</h1>
+      <p id="lobby-candidate" class="text-xs sm:text-sm text-blue-200 mt-1">Candidate: Guest Aspirant</p>
+
+      <div class="grid grid-cols-3 gap-2.5 mt-4 pt-4 border-t border-white/15 text-center">
+        <div class="bg-white/10 rounded-xl p-2.5">
+          <div id="lobby-qcount" class="text-lg font-extrabold">0</div>
+          <div class="text-[11px] text-blue-200 uppercase tracking-wide">Questions</div>
+        </div>
+        <div class="bg-white/10 rounded-xl p-2.5">
+          <div id="lobby-duration" class="text-lg font-extrabold">0m</div>
+          <div class="text-[11px] text-blue-200 uppercase tracking-wide">Exam Timer</div>
+        </div>
+        <div class="bg-white/10 rounded-xl p-2.5">
+          <div id="lobby-neg" class="text-lg font-extrabold">0.00</div>
+          <div class="text-[11px] text-blue-200 uppercase tracking-wide">Negative Mark</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="mt-5">
+      <h2 class="text-sm font-bold uppercase tracking-wider text-slate-500 mb-3">Select Test Mode</h2>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <!-- Exam Mode Card -->
+        <button onclick="startQuizSession('exam')" class="text-left bg-white hover:border-blue-600 border-2 border-slate-200 rounded-2xl p-5 shadow-sm transition group focus:outline-none">
+          <div class="flex items-center justify-between">
+            <span class="text-2xl">🖥️</span>
+            <span class="px-2.5 py-0.5 text-xs font-bold bg-blue-100 text-blue-700 rounded-full group-hover:bg-blue-600 group-hover:text-white transition">SSC / Railway CBT</span>
+          </div>
+          <h3 class="text-lg font-extrabold text-slate-900 mt-3">Exam Mode</h3>
+          <ul class="text-xs text-slate-600 space-y-1.5 mt-2 leading-relaxed">
+            <li>• Live countdown timer with auto-submit at 00:00</li>
+            <li>• Color-coded Question Palette (Answered, Not Answered, Marked)</li>
+            <li>• Real negative marking & full post-test solution review</li>
+          </ul>
+          <div class="mt-4 py-2 text-center bg-blue-600 text-white text-sm font-bold rounded-xl group-hover:bg-blue-700 transition">
+            Start CBT Exam →
+          </div>
+        </button>
+
+        <!-- Practice Mode Card -->
+        <button onclick="startQuizSession('practice')" class="text-left bg-white hover:border-emerald-600 border-2 border-slate-200 rounded-2xl p-5 shadow-sm transition group focus:outline-none">
+          <div class="flex items-center justify-between">
+            <span class="text-2xl">📖</span>
+            <span class="px-2.5 py-0.5 text-xs font-bold bg-emerald-100 text-emerald-700 rounded-full group-hover:bg-emerald-600 group-hover:text-white transition">Untimed Learning</span>
+          </div>
+          <h3 class="text-lg font-extrabold text-slate-900 mt-3">Practice Mode</h3>
+          <ul class="text-xs text-slate-600 space-y-1.5 mt-2 leading-relaxed">
+            <li>• No countdown pressure — learn at your own pace</li>
+            <li>• Instant Green (Correct) / Red (Wrong) visual feedback</li>
+            <li>• Immediate Bilingual (Hindi + English) explanation reveal</li>
+          </ul>
+          <div class="mt-4 py-2 text-center bg-emerald-600 text-white text-sm font-bold rounded-xl group-hover:bg-emerald-700 transition">
+            Start Practice Mode →
+          </div>
+        </button>
+      </div>
+    </div>
+
+    <!-- Legend Box -->
+    <div class="mt-5 bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
+      <div class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2.5">CBT Palette Legend</div>
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs font-medium text-slate-700">
+        <div class="flex items-center gap-2">
+          <span class="w-6 h-6 flex items-center justify-center text-[11px] font-bold palette-answered">1</span>
+          <span>Answered</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="w-6 h-6 flex items-center justify-center text-[11px] font-bold palette-not-answered">2</span>
+          <span>Not Answered</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="w-6 h-6 flex items-center justify-center text-[11px] font-bold palette-marked">3</span>
+          <span>Marked Review</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="w-6 h-6 flex items-center justify-center text-[11px] font-bold palette-not-visited">4</span>
+          <span>Not Visited</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ACTIVE CBT TEST SCREEN -->
+  <div id="screen-test" class="hidden flex-1 flex flex-col h-screen overflow-hidden">
+    <!-- Top CBT Header Bar -->
+    <header class="bg-slate-900 text-white px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2 shrink-0 shadow">
+      <div class="min-w-0">
+        <div class="flex items-center gap-2">
+          <span id="header-mode-badge" class="px-2 py-0.5 text-[10px] font-bold uppercase rounded bg-blue-600 text-white">EXAM MODE</span>
+          <span id="header-quiz-id" class="text-xs font-mono text-slate-300">QZ0000</span>
+        </div>
+        <h1 id="header-title" class="text-sm sm:text-base font-bold truncate mt-0.5">Test Title</h1>
+      </div>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <!-- Timer Box -->
+        <div id="timer-box" class="bg-slate-800 border border-slate-700 px-3 py-1.5 rounded-xl text-right">
+          <div class="text-[10px] uppercase tracking-wider text-slate-400">Time Left</div>
+          <div id="timer-display" class="text-sm sm:text-base font-mono font-extrabold text-amber-400">00:00</div>
+        </div>
+
+        <!-- Mobile Palette Drawer Button -->
+        <button onclick="togglePaletteDrawer(true)" class="lg:hidden bg-slate-800 hover:bg-slate-700 border border-slate-600 px-2.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1">
+          <span>Grid</span>
+          <span id="mobile-answered-pill" class="px-1.5 py-0.5 bg-green-600 text-white rounded-full text-[10px]">0/0</span>
+        </button>
+
+        <!-- Submit Button -->
+        <button onclick="confirmSubmitTest()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 rounded-xl text-xs sm:text-sm font-bold shadow transition">
+          Submit
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Split Area -->
+    <div class="flex-1 flex overflow-hidden">
+      <!-- Left: Question Workspace -->
+      <main class="flex-1 flex flex-col bg-white overflow-hidden">
+        <!-- Question Sub-Header -->
+        <div class="bg-slate-50 border-b border-slate-200 px-4 py-2.5 flex items-center justify-between gap-2 shrink-0">
+          <div class="flex items-center gap-2">
+            <span id="q-number-label" class="text-sm sm:text-base font-extrabold text-blue-900">Question No. 1</span>
+            <span id="q-marks-badge" class="text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-200 text-slate-700">+1.0 / -0.00</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <button onclick="changeFontSize(-1)" class="px-2 py-1 text-xs font-bold bg-white border border-slate-300 rounded hover:bg-slate-100" title="Decrease Font">A-</button>
+            <button onclick="changeFontSize(1)" class="px-2 py-1 text-xs font-bold bg-white border border-slate-300 rounded hover:bg-slate-100" title="Increase Font">A+</button>
+            <button id="btn-report-q" onclick="openReportModal()" class="px-2.5 py-1 text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200 rounded-lg hover:bg-rose-100 transition">
+              🚩 Report
+            </button>
+          </div>
+        </div>
+
+        <!-- Scrollable Question & Options Body -->
+        <div id="question-scroll-area" class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
+          <div id="question-text" class="text-base sm:text-lg font-semibold text-slate-900 leading-relaxed whitespace-pre-line">
+            Loading question...
+          </div>
+
+          <div id="options-container" class="space-y-3">
+            <!-- Options injected dynamically -->
+          </div>
+
+          <!-- Practice Mode Instant Explanation Box -->
+          <div id="practice-explanation-box" class="hidden rounded-2xl border border-blue-200 bg-blue-50/80 p-4 space-y-2">
+            <div id="practice-verdict-banner" class="text-sm font-extrabold"></div>
+            <div id="practice-exp-hi" class="text-sm text-slate-800 leading-relaxed"></div>
+            <div id="practice-exp-en" class="text-sm text-slate-700 leading-relaxed"></div>
+          </div>
+        </div>
+
+        <!-- Bottom Action Bar (Authentic TCS iON Controls) -->
+        <footer class="bg-slate-100 border-t border-slate-200 px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div class="flex items-center gap-2">
+            <button id="btn-mark-review" onclick="markForReviewAndNext()" class="px-3 py-2 bg-purple-600 hover:bg-purple-700 text-white text-xs sm:text-sm font-bold rounded-xl shadow-sm transition">
+              Mark for Review & Next
+            </button>
+            <button id="btn-clear-resp" onclick="clearCurrentResponse()" class="px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs sm:text-sm font-semibold rounded-xl transition">
+              Clear Response
+            </button>
+          </div>
+
+          <div class="flex items-center gap-2 ml-auto">
+            <button id="btn-prev-q" onclick="navigateQuestion(-1)" class="px-3 py-2 bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-xs sm:text-sm font-bold rounded-xl transition">
+              ← Previous
+            </button>
+            <button id="btn-save-next" onclick="saveAndNext()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold rounded-xl shadow-sm transition">
+              Save & Next →
+            </button>
+          </div>
+        </footer>
+      </main>
+
+      <!-- Right Sidebar: Desktop Question Palette -->
+      <aside class="hidden lg:flex lg:w-80 bg-slate-50 border-l border-slate-200 flex-col shrink-0">
+        <div class="p-3.5 bg-slate-100 border-b border-slate-200 flex items-center gap-3">
+          <div class="w-9 h-9 rounded-full bg-blue-700 text-white flex items-center justify-center font-bold text-sm" id="sidebar-avatar">U</div>
+          <div class="min-w-0">
+            <div id="sidebar-username" class="text-sm font-bold text-slate-900 truncate">Candidate</div>
+            <div class="text-[11px] text-slate-500">Question Palette</div>
+          </div>
+        </div>
+
+        <!-- Status Counters -->
+        <div class="p-3 grid grid-cols-2 gap-2 text-xs border-b border-slate-200 bg-white">
+          <div class="flex items-center gap-2">
+            <span id="cnt-answered" class="w-6 h-6 flex items-center justify-center font-bold palette-answered">0</span>
+            <span class="text-slate-700 font-medium">Answered</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <span id="cnt-not-answered" class="w-6 h-6 flex items-center justify-center font-bold palette-not-answered">0</span>
+            <span class="text-slate-700 font-medium">Not Answered</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <span id="cnt-marked" class="w-6 h-6 flex items-center justify-center font-bold palette-marked">0</span>
+            <span class="text-slate-700 font-medium">Marked</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <span id="cnt-not-visited" class="w-6 h-6 flex items-center justify-center font-bold palette-not-visited">0</span>
+            <span class="text-slate-700 font-medium">Not Visited</span>
+          </div>
+        </div>
+
+        <div class="px-3 py-2 bg-blue-900 text-white text-xs font-bold uppercase tracking-wider">
+          Choose a Question
+        </div>
+
+        <div id="desktop-palette-grid" class="flex-1 overflow-y-auto p-3 grid grid-cols-5 gap-2 content-start">
+          <!-- Buttons injected dynamically -->
+        </div>
+
+        <div class="p-3 border-t border-slate-200 bg-white">
+          <button onclick="confirmSubmitTest()" class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm rounded-xl shadow transition">
+            Submit Final Test
+          </button>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- MOBILE PALETTE DRAWER -->
+  <div id="mobile-palette-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex justify-end lg:hidden">
+    <div class="w-80 max-w-[88vw] bg-white h-full flex flex-col shadow-2xl">
+      <div class="p-3.5 bg-slate-900 text-white flex items-center justify-between">
+        <span class="font-bold text-sm">Question Palette</span>
+        <button onclick="togglePaletteDrawer(false)" class="px-2.5 py-1 bg-white/15 rounded-lg text-xs font-bold">✕ Close</button>
+      </div>
+
+      <div class="p-3 grid grid-cols-2 gap-2 text-xs border-b border-slate-200 bg-slate-50">
+        <div class="flex items-center gap-2">
+          <span id="m-cnt-answered" class="w-6 h-6 flex items-center justify-center font-bold palette-answered">0</span>
+          <span>Answered</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <span id="m-cnt-not-answered" class="w-6 h-6 flex items-center justify-center font-bold palette-not-answered">0</span>
+          <span>Not Answered</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <span id="m-cnt-marked" class="w-6 h-6 flex items-center justify-center font-bold palette-marked">0</span>
+          <span>Marked</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <span id="m-cnt-not-visited" class="w-6 h-6 flex items-center justify-center font-bold palette-not-visited">0</span>
+          <span>Not Visited</span>
+        </div>
+      </div>
+
+      <div id="mobile-palette-grid" class="flex-1 overflow-y-auto p-3 grid grid-cols-5 gap-2 content-start">
+        <!-- Buttons injected dynamically -->
+      </div>
+
+      <div class="p-3 border-t border-slate-200">
+        <button onclick="togglePaletteDrawer(false); confirmSubmitTest();" class="w-full py-2.5 bg-emerald-600 text-white font-bold text-sm rounded-xl">
+          Submit Test
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- RESULTS & SOLUTION REVIEW SCREEN -->
+  <div id="screen-results" class="hidden flex-1 flex flex-col max-w-4xl w-full mx-auto p-4 sm:p-6 space-y-5">
+    <!-- Top Scorecard Card -->
+    <div class="bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900 text-white rounded-2xl p-5 sm:p-6 shadow-lg">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <span class="px-3 py-1 bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 rounded-full text-xs font-bold uppercase tracking-wider">
+          Assessment Completed
+        </span>
+        <span id="res-mode-label" class="text-xs text-slate-300 font-semibold">Exam Mode</span>
+      </div>
+      <h1 id="res-quiz-title" class="text-xl sm:text-2xl font-extrabold mt-2">Quiz Title</h1>
+
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5">
+        <div class="bg-white/10 rounded-xl p-3.5 text-center">
+          <div id="res-score" class="text-2xl font-extrabold text-amber-400">0.00</div>
+          <div class="text-xs text-slate-300 mt-0.5">Total Score</div>
+        </div>
+        <div class="bg-white/10 rounded-xl p-3.5 text-center">
+          <div id="res-accuracy" class="text-2xl font-extrabold text-sky-400">0%</div>
+          <div class="text-xs text-slate-300 mt-0.5">Accuracy</div>
+        </div>
+        <div class="bg-white/10 rounded-xl p-3.5 text-center">
+          <div id="res-time" class="text-2xl font-extrabold text-purple-300">0s</div>
+          <div class="text-xs text-slate-300 mt-0.5">Time Taken</div>
+        </div>
+        <div class="bg-white/10 rounded-xl p-3.5 text-center">
+          <div id="res-breakdown" class="text-base font-extrabold text-white mt-1">0C / 0W / 0S</div>
+          <div class="text-xs text-slate-300 mt-1">Correct / Wrong / Skip</div>
+        </div>
+      </div>
+
+      <!-- Retest Action Buttons -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-5 pt-4 border-t border-white/15">
+        <button onclick="retestFullQuiz()" class="py-3 px-4 bg-blue-600 hover:bg-blue-500 text-white font-bold text-sm rounded-xl shadow transition flex items-center justify-center gap-2">
+          <span>🔄 Retest Full Quiz</span>
+        </button>
+        <button id="btn-retest-wrong" onclick="retestWrongOnly()" class="py-3 px-4 bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-sm rounded-xl shadow transition flex items-center justify-center gap-2">
+          <span>🎯 Retest Wrong Questions Only</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Filter Tabs for Solution Review -->
+    <div class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <h2 class="text-base sm:text-lg font-extrabold text-slate-900">Detailed Solution Review</h2>
+        <div class="flex items-center gap-1.5 text-xs font-bold">
+          <button onclick="filterSolutions('all')" id="filter-all" class="px-3 py-1.5 rounded-lg bg-slate-900 text-white">All</button>
+          <button onclick="filterSolutions('wrong')" id="filter-wrong" class="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Wrong</button>
+          <button onclick="filterSolutions('skipped')" id="filter-skipped" class="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Skipped</button>
+          <button onclick="filterSolutions('correct')" id="filter-correct" class="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Correct</button>
+        </div>
+      </div>
+
+      <div id="solutions-list" class="space-y-4">
+        <!-- Solution cards injected dynamically -->
+      </div>
+    </div>
+  </div>
+
+  <!-- REPORT QUESTION MODAL -->
+  <div id="report-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-extrabold text-slate-900">🚩 Report Question Issue</h3>
+        <button onclick="closeReportModal()" class="text-slate-400 hover:text-slate-700 font-bold text-lg">✕</button>
+      </div>
+      <p id="report-q-label" class="text-xs text-slate-500">Reporting Question #1</p>
+      <textarea id="report-reason" rows="3" placeholder="Describe the issue (e.g., wrong answer key, typo in Hindi/English text, unclear option)..." class="w-full border border-slate-300 rounded-xl p-3 text-sm focus:outline-none focus:border-blue-600"></textarea>
+      <div class="flex items-center justify-end gap-2">
+        <button onclick="closeReportModal()" class="px-4 py-2 text-xs font-bold text-slate-600 bg-slate-100 rounded-xl">Cancel</button>
+        <button id="btn-submit-report" onclick="submitQuestionReport()" class="px-4 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-xl">Submit Report</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const OPTION_LETTERS = ["A", "B", "C", "D"];
+
+    const state = {
+      tg: null,
+      user: { id: 0, name: "Aspirant", username: "" },
+      quizId: "",
+      quizMeta: null,
+      fullQuestions: [],
+      activeQuestions: [],
+      mode: "exam", // 'exam' | 'practice'
+      currentIdx: 0,
+      responses: [], // { selectedIdx: number|null, status: 'not_visited'|'not_answered'|'answered'|'marked'|'marked_answered', lockedPractice: boolean }
+      totalSeconds: 0,
+      remainingSeconds: 0,
+      elapsedSeconds: 0,
+      timerInterval: null,
+      fontSizeLevel: 0, // -1, 0, 1, 2
+      lastWrongIndices: [],
+      isSubmitted: false
+    };
+
+    // =========================================================================
+    // INITIALIZATION
+    // =========================================================================
+
+    document.addEventListener("DOMContentLoaded", async () => {
+      if (window.Telegram && window.Telegram.WebApp) {
+        state.tg = window.Telegram.WebApp;
+        state.tg.ready();
+        state.tg.expand();
+        const tgUser = state.tg.initDataUnsafe && state.tg.initDataUnsafe.user;
+        if (tgUser) {
+          state.user = {
+            id: tgUser.id,
+            name: [tgUser.first_name, tgUser.last_name].filter(Boolean).join(" ") || "Aspirant",
+            username: tgUser.username || ""
+          };
+        }
+      }
+
+      const params = new URLSearchParams(window.location.search);
+      let qid = (params.get("quiz_id") || params.get("id") || "").trim().toUpperCase();
+      if (!qid && state.tg && state.tg.initDataUnsafe && state.tg.initDataUnsafe.start_param) {
+        qid = String(state.tg.initDataUnsafe.start_param).trim().toUpperCase();
+      }
+
+      if (!qid) {
+        showError("No Quiz ID provided in URL. Open this Mini App via a valid quiz link.");
+        return;
+      }
+
+      state.quizId = qid;
+      await fetchQuizData(qid);
+    });
+
+    async function fetchQuizData(quizId) {
+      try {
+        const resp = await fetch(`/api/quiz/${encodeURIComponent(quizId)}`);
+        if (!resp.ok) {
+          const errBody = await resp.json().catch(() => ({}));
+          throw new Error(errBody.detail || `Quiz ${quizId} not found (${resp.status})`);
+        }
+        const data = await resp.json();
+        if (!data.questions || data.questions.length === 0) {
+          throw new Error("This quiz currently has 0 questions.");
+        }
+
+        state.quizMeta = data;
+        state.fullQuestions = data.questions.map((q, idx) => ({
+          ...q,
+          origIndex: idx
+        }));
+
+        renderLobby();
+      } catch (err) {
+        showError(err.message || "Failed to load quiz data.");
+      }
+    }
+
+    function showScreen(screenId) {
+      ["screen-loading", "screen-error", "screen-lobby", "screen-test", "screen-results"].forEach(id => {
+        document.getElementById(id).classList.add("hidden");
+      });
+      document.getElementById(screenId).classList.remove("hidden");
+    }
+
+    function showError(msg) {
+      document.getElementById("error-message").textContent = msg;
+      showScreen("screen-error");
+    }
+
+    function renderLobby() {
+      const q = state.quizMeta;
+      const totalSec = (q.timer || 30) * state.fullQuestions.length;
+      const mins = Math.ceil(totalSec / 60);
+
+      document.getElementById("lobby-quiz-id").textContent = q.quiz_id;
+      document.getElementById("lobby-topic").textContent = q.topic || "General";
+      document.getElementById("lobby-title").textContent = q.title;
+      document.getElementById("lobby-candidate").textContent = `Candidate: ${state.user.name}`;
+      document.getElementById("lobby-qcount").textContent = String(state.fullQuestions.length);
+      document.getElementById("lobby-duration").textContent = `${mins} min`;
+      document.getElementById("lobby-neg").textContent = q.negative_marking > 0 ? `-${Number(q.negative_marking).toFixed(2)}` : "0.00";
+
+      showScreen("screen-lobby");
+    }
+
+    // =========================================================================
+    // START QUIZ SESSION (EXAM OR PRACTICE)
+    // =========================================================================
+
+    function startQuizSession(mode, customQuestions = null) {
+      state.mode = mode;
+      state.isSubmitted = false;
+      state.activeQuestions = customQuestions ? [...customQuestions] : [...state.fullQuestions];
+      state.currentIdx = 0;
+
+      state.responses = state.activeQuestions.map((_, i) => ({
+        selectedIdx: null,
+        status: i === 0 ? "not_answered" : "not_visited",
+        lockedPractice: false
+      }));
+
+      const perQTimer = Number(state.quizMeta.timer || 30);
+      state.totalSeconds = perQTimer * state.activeQuestions.length;
+      state.remainingSeconds = state.totalSeconds;
+      state.elapsedSeconds = 0;
+
+      // Setup Header & Sidebar Info
+      const modeBadge = document.getElementById("header-mode-badge");
+      if (mode === "exam") {
+        modeBadge.textContent = "🖥️ EXAM MODE";
+        modeBadge.className = "px-2 py-0.5 text-[10px] font-bold uppercase rounded bg-blue-600 text-white";
+        document.getElementById("btn-mark-review").classList.remove("hidden");
+        document.getElementById("btn-clear-resp").classList.remove("hidden");
+      } else {
+        modeBadge.textContent = "📖 PRACTICE MODE";
+        modeBadge.className = "px-2 py-0.5 text-[10px] font-bold uppercase rounded bg-emerald-600 text-white";
+        document.getElementById("btn-mark-review").classList.add("hidden");
+        document.getElementById("btn-clear-resp").classList.add("hidden");
+      }
+
+      document.getElementById("header-quiz-id").textContent = state.quizMeta.quiz_id;
+      document.getElementById("header-title").textContent = state.quizMeta.title;
+      document.getElementById("sidebar-username").textContent = state.user.name;
+      document.getElementById("sidebar-avatar").textContent = (state.user.name[0] || "U").toUpperCase();
+
+      const neg = Number(state.quizMeta.negative_marking || 0);
+      document.getElementById("q-marks-badge").textContent =
+        mode === "exam" ? `+1.0 / -${neg.toFixed(2)}` : "Practice Mode";
+
+      startClock();
+      renderCurrentQuestion();
+      renderPalettes();
+      showScreen("screen-test");
+    }
+
+    function startClock() {
+      if (state.timerInterval) clearInterval(state.timerInterval);
+      updateTimerUI();
+
+      state.timerInterval = setInterval(() => {
+        if (state.isSubmitted) return;
+        state.elapsedSeconds += 1;
+
+        if (state.mode === "exam") {
+          state.remainingSeconds = Math.max(0, state.remainingSeconds - 1);
+          updateTimerUI();
+          if (state.remainingSeconds <= 0) {
+            clearInterval(state.timerInterval);
+            finalizeAndShowResults(true);
+          }
+        } else {
+          updateTimerUI();
+        }
+      }, 1000);
+    }
+
+    function updateTimerUI() {
+      const display = document.getElementById("timer-display");
+      const labelEl = display.previousElementSibling;
+      const secs = state.mode === "exam" ? state.remainingSeconds : state.elapsedSeconds;
+      labelEl.textContent = state.mode === "exam" ? "Time Left" : "Elapsed";
+
+      const m = Math.floor(secs / 60);
+      const s = secs % 60;
+      display.textContent = `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+
+      if (state.mode === "exam" && state.remainingSeconds <= 30) {
+        display.className = "text-sm sm:text-base font-mono font-extrabold text-red-400 animate-pulse";
+      } else {
+        display.className = "text-sm sm:text-base font-mono font-extrabold text-amber-400";
+      }
+    }
+
+    // =========================================================================
+    // QUESTION RENDERING & INTERACTION
+    // =========================================================================
+
+    function renderCurrentQuestion() {
+      const idx = state.currentIdx;
+      const qObj = state.activeQuestions[idx];
+      const resp = state.responses[idx];
+
+      if (resp.status === "not_visited") {
+        resp.status = "not_answered";
+      }
+
+      document.getElementById("q-number-label").textContent =
+        `Question No. ${idx + 1} of ${state.activeQuestions.length}`;
+
+      const qTextEl = document.getElementById("question-text");
+      qTextEl.textContent = qObj.q;
+      applyFontSizeClass(qTextEl);
+
+      const optsContainer = document.getElementById("options-container");
+      optsContainer.innerHTML = "";
+
+      qObj.options.forEach((optText, oIdx) => {
+        const isSelected = resp.selectedIdx === oIdx;
+        const isCorrect = Number(qObj.answer_idx) === oIdx;
+
+        let cardStyle = "border-slate-200 bg-white hover:border-blue-400 hover:bg-blue-50/40";
+        let badgeStyle = "bg-slate-100 text-slate-700 border-slate-300";
+        let rightIcon = "";
+
+        if (state.mode === "practice" && resp.lockedPractice) {
+          if (isCorrect) {
+            cardStyle = "border-emerald-600 bg-emerald-50 text-emerald-950";
+            badgeStyle = "bg-emerald-600 text-white border-emerald-600";
+            rightIcon = `<span class="text-emerald-600 font-extrabold text-base">✔</span>`;
+          } else if (isSelected && !isCorrect) {
+            cardStyle = "border-red-600 bg-red-50 text-red-950";
+            badgeStyle = "bg-red-600 text-white border-red-600";
+            rightIcon = `<span class="text-red-600 font-extrabold text-base">✘</span>`;
+          } else {
+            cardStyle = "border-slate-200 bg-slate-50 opacity-75";
+          }
+        } else if (isSelected) {
+          cardStyle = "border-blue-600 bg-blue-50/80 ring-2 ring-blue-600/20";
+          badgeStyle = "bg-blue-600 text-white border-blue-600";
+        }
+
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.onclick = () => selectOption(oIdx);
+        btn.className = `w-full text-left p-3.5 sm:p-4 rounded-xl border-2 transition flex items-start gap-3.5 ${cardStyle}`;
+        btn.innerHTML = `
+          <span class="w-7 h-7 rounded-full border flex items-center justify-center text-xs font-extrabold shrink-0 mt-0.5 ${badgeStyle}">
+            ${OPTION_LETTERS[oIdx]}
+          </span>
+          <span class="flex-1 text-sm sm:text-base font-medium leading-snug whitespace-pre-line">${escapeHtml(optText)}</span>
+          ${rightIcon}
+        `;
+        optsContainer.appendChild(btn);
+      });
+
+      // Practice mode instant explanation panel
+      const expBox = document.getElementById("practice-explanation-box");
+      if (state.mode === "practice" && resp.lockedPractice) {
+        const isRight = resp.selectedIdx === Number(qObj.answer_idx);
+        const verdictEl = document.getElementById("practice-verdict-banner");
+        verdictEl.textContent = isRight
+          ? "✅ Correct Answer!"
+          : `❌ Wrong! Correct Option is (${OPTION_LETTERS[qObj.answer_idx]})`;
+        verdictEl.className = isRight
+          ? "text-sm font-extrabold text-emerald-700"
+          : "text-sm font-extrabold text-red-700";
+
+        const expHiEl = document.getElementById("practice-exp-hi");
+        const expEnEl = document.getElementById("practice-exp-en");
+        expHiEl.innerHTML = qObj.explanation_hi
+          ? `<strong>व्याख्या:</strong> ${escapeHtml(qObj.explanation_hi)}`
+          : "";
+        expEnEl.innerHTML = qObj.explanation_en
+          ? `<strong>Explanation:</strong> ${escapeHtml(qObj.explanation_en)}`
+          : (!qObj.explanation_hi
+              ? `<strong>Explanation:</strong> Correct answer is (${OPTION_LETTERS[qObj.answer_idx]}) ${escapeHtml(qObj.options[qObj.answer_idx])}.`
+              : "");
+
+        expBox.classList.remove("hidden");
+      } else {
+        expBox.classList.add("hidden");
+      }
+
+      // Navigation button states
+      document.getElementById("btn-prev-q").disabled = idx === 0;
+      document.getElementById("btn-prev-q").classList.toggle("opacity-40", idx === 0);
+
+      const saveNextBtn = document.getElementById("btn-save-next");
+      if (state.mode === "practice") {
+        saveNextBtn.textContent = idx === state.activeQuestions.length - 1 ? "Finish Practice →" : "Next Question →";
+      } else {
+        saveNextBtn.textContent = idx === state.activeQuestions.length - 1 ? "Save & Review" : "Save & Next →";
+      }
+    }
+
+    function selectOption(oIdx) {
+      const idx = state.currentIdx;
+      const resp = state.responses[idx];
+
+      if (state.mode === "practice") {
+        if (resp.lockedPractice) return;
+        resp.selectedIdx = oIdx;
+        resp.lockedPractice = true;
+        resp.status = "answered";
+      } else {
+        resp.selectedIdx = oIdx;
+        resp.status = resp.status === "marked" || resp.status === "marked_answered"
+          ? "marked_answered"
+          : "answered";
+      }
+
+      renderCurrentQuestion();
+      renderPalettes();
+    }
+
+    function clearCurrentResponse() {
+      const idx = state.currentIdx;
+      const resp = state.responses[idx];
+      resp.selectedIdx = null;
+      resp.status = resp.status === "marked_answered" ? "marked" : "not_answered";
+      renderCurrentQuestion();
+      renderPalettes();
+    }
+
+    function saveAndNext() {
+      const idx = state.currentIdx;
+      const resp = state.responses[idx];
+
+      if (state.mode === "exam") {
+        if (resp.selectedIdx !== null) {
+          resp.status = "answered";
+        } else {
+          resp.status = "not_answered";
+        }
+      }
+
+      if (idx < state.activeQuestions.length - 1) {
+        state.currentIdx += 1;
+        renderCurrentQuestion();
+        renderPalettes();
+        document.getElementById("question-scroll-area").scrollTop = 0;
+      } else if (state.mode === "practice") {
+        finalizeAndShowResults(false);
+      } else {
+        renderPalettes();
+      }
+    }
+
+    function markForReviewAndNext() {
+      const idx = state.currentIdx;
+      const resp = state.responses[idx];
+      resp.status = resp.selectedIdx !== null ? "marked_answered" : "marked";
+
+      if (idx < state.activeQuestions.length - 1) {
+        state.currentIdx += 1;
+      }
+      renderCurrentQuestion();
+      renderPalettes();
+      document.getElementById("question-scroll-area").scrollTop = 0;
+    }
+
+    function navigateQuestion(delta) {
+      const target = state.currentIdx + delta;
+      if (target < 0 || target >= state.activeQuestions.length) return;
+      state.currentIdx = target;
+      renderCurrentQuestion();
+      renderPalettes();
+      document.getElementById("question-scroll-area").scrollTop = 0;
+    }
+
+    function jumpToQuestion(idx) {
+      state.currentIdx = idx;
+      renderCurrentQuestion();
+      renderPalettes();
+      togglePaletteDrawer(false);
+      document.getElementById("question-scroll-area").scrollTop = 0;
+    }
+
+    // =========================================================================
+    // QUESTION PALETTE RENDERING
+    // =========================================================================
+
+    function renderPalettes() {
+      let answered = 0;
+      let notAnswered = 0;
+      let marked = 0;
+      let notVisited = 0;
+
+      state.responses.forEach(r => {
+        if (r.status === "answered") answered++;
+        else if (r.status === "not_answered") notAnswered++;
+        else if (r.status === "marked" || r.status === "marked_answered") marked++;
+        else notVisited++;
+      });
+
+      document.getElementById("cnt-answered").textContent = answered;
+      document.getElementById("cnt-not-answered").textContent = notAnswered;
+      document.getElementById("cnt-marked").textContent = marked;
+      document.getElementById("cnt-not-visited").textContent = notVisited;
+
+      document.getElementById("m-cnt-answered").textContent = answered;
+      document.getElementById("m-cnt-not-answered").textContent = notAnswered;
+      document.getElementById("m-cnt-marked").textContent = marked;
+      document.getElementById("m-cnt-not-visited").textContent = notVisited;
+
+      document.getElementById("mobile-answered-pill").textContent =
+        `${answered}/${state.activeQuestions.length}`;
+
+      ["desktop-palette-grid", "mobile-palette-grid"].forEach(gridId => {
+        const grid = document.getElementById(gridId);
+        grid.innerHTML = "";
+        state.responses.forEach((r, idx) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.textContent = String(idx + 1);
+          btn.onclick = () => jumpToQuestion(idx);
+
+          let cls = "palette-not-visited";
+          if (r.status === "answered") cls = "palette-answered";
+          else if (r.status === "not_answered") cls = "palette-not-answered";
+          else if (r.status === "marked") cls = "palette-marked";
+          else if (r.status === "marked_answered") cls = "palette-marked-answered";
+
+          const activeCls = idx === state.currentIdx ? "palette-active" : "";
+          btn.className = `h-10 w-full text-xs font-extrabold flex items-center justify-center transition ${cls} ${activeCls}`;
+          grid.appendChild(btn);
+        });
+      });
+    }
+
+    function togglePaletteDrawer(open) {
+      const modal = document.getElementById("mobile-palette-modal");
+      if (open) modal.classList.remove("hidden");
+      else modal.classList.add("hidden");
+    }
+
+    function changeFontSize(delta) {
+      state.fontSizeLevel = Math.max(-1, Math.min(2, state.fontSizeLevel + delta));
+      applyFontSizeClass(document.getElementById("question-text"));
+    }
+
+    function applyFontSizeClass(el) {
+      el.classList.remove("text-sm", "text-base", "text-lg", "text-xl", "text-2xl");
+      if (state.fontSizeLevel === -1) el.classList.add("text-sm");
+      else if (state.fontSizeLevel === 0) el.classList.add("text-base", "sm:text-lg");
+      else if (state.fontSizeLevel === 1) el.classList.add("text-lg", "sm:text-xl");
+      else el.classList.add("text-xl", "sm:text-2xl");
+    }
+
+    // =========================================================================
+    // SUBMISSION, SCORING & RESULTS ENGINE
+    // =========================================================================
+
+    function confirmSubmitTest() {
+      const answeredCount = state.responses.filter(r => r.selectedIdx !== null).length;
+      const total = state.activeQuestions.length;
+      const ok = window.confirm(
+        `Submit Test?\nAnswered: ${answeredCount} of ${total}\nUnanswered: ${total - answeredCount}`
+      );
+      if (ok) {
+        finalizeAndShowResults(false);
+      }
+    }
+
+    async function finalizeAndShowResults(autoSubmitted = false) {
+      if (state.isSubmitted) return;
+      state.isSubmitted = true;
+      if (state.timerInterval) clearInterval(state.timerInterval);
+      togglePaletteDrawer(false);
+
+      const negMark = state.mode === "exam" ? Number(state.quizMeta.negative_marking || 0) : 0;
+      let correct = 0;
+      let wrong = 0;
+      let skipped = 0;
+      const wrongQuestions = [];
+
+      const reviewItems = state.activeQuestions.map((qObj, idx) => {
+        const resp = state.responses[idx];
+        const chosen = resp.selectedIdx;
+        const ansIdx = Number(qObj.answer_idx);
+        let outcome = "skipped";
+
+        if (chosen === null || chosen === undefined) {
+          skipped++;
+          outcome = "skipped";
+        } else if (chosen === ansIdx) {
+          correct++;
+          outcome = "correct";
+        } else {
+          wrong++;
+          outcome = "wrong";
+          wrongQuestions.push(qObj);
+        }
+
+        return {
+          idx,
+          qObj,
+          chosen,
+          ansIdx,
+          outcome
+        };
+      });
+
+      state.lastWrongIndices = wrongQuestions;
+      const rawScore = Number((correct * 1.0 - wrong * negMark).toFixed(2));
+      const attempted = correct + wrong;
+      const accuracy = attempted > 0 ? Number(((correct / attempted) * 100).toFixed(1)) : 0.0;
+
+      // Populate Scorecard UI
+      document.getElementById("res-mode-label").textContent =
+        (state.mode === "exam" ? "🖥️ Exam Mode" : "📖 Practice Mode") +
+        (autoSubmitted ? " (Auto-Submitted)" : "");
+      document.getElementById("res-quiz-title").textContent = state.quizMeta.title;
+      document.getElementById("res-score").textContent = rawScore.toFixed(2);
+      document.getElementById("res-accuracy").textContent = `${accuracy.toFixed(1)}%`;
+      document.getElementById("res-time").textContent = formatDuration(state.elapsedSeconds);
+      document.getElementById("res-breakdown").textContent = `${correct}C / ${wrong}W / ${skipped}S`;
+
+      const retestWrongBtn = document.getElementById("btn-retest-wrong");
+      if (wrongQuestions.length === 0) {
+        retestWrongBtn.disabled = true;
+        retestWrongBtn.classList.add("opacity-40", "cursor-not-allowed");
+        retestWrongBtn.textContent = "🎯 0 Wrong Questions!";
+      } else {
+        retestWrongBtn.disabled = false;
+        retestWrongBtn.classList.remove("opacity-40", "cursor-not-allowed");
+        retestWrongBtn.textContent = `🎯 Retest Wrong Questions Only (${wrongQuestions.length})`;
+      }
+
+      window._lastReviewItems = reviewItems;
+      filterSolutions("all");
+      showScreen("screen-results");
+
+      // Post result asynchronously to FastAPI backend
+      try {
+        await fetch("/api/submit", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            quiz_id: state.quizMeta.quiz_id,
+            user_id: state.user.id || 0,
+            name: state.user.name || "WebApp Candidate",
+            username: state.user.username || "",
+            score: rawScore,
+            correct,
+            wrong,
+            unattempted: skipped,
+            time_taken: state.elapsedSeconds,
+            mode: `webapp_${state.mode}`
+          })
+        });
+      } catch (err) {
+        console.warn("Score sync failed:", err);
+      }
+    }
+
+    function filterSolutions(filterType) {
+      ["all", "wrong", "skipped", "correct"].forEach(t => {
+        const btn = document.getElementById(`filter-${t}`);
+        if (t === filterType) {
+          btn.className = "px-3 py-1.5 rounded-lg bg-slate-900 text-white";
+        } else {
+          btn.className = "px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200";
+        }
+      });
+
+      const listEl = document.getElementById("solutions-list");
+      listEl.innerHTML = "";
+      const items = (window._lastReviewItems || []).filter(item =>
+        filterType === "all" ? true : item.outcome === filterType
+      );
+
+      if (items.length === 0) {
+        listEl.innerHTML = `<div class="text-center py-8 text-sm text-slate-500">No questions in this category.</div>`;
+        return;
+      }
+
+      items.forEach(item => {
+        const { idx, qObj, chosen, ansIdx, outcome } = item;
+        const badgeMap = {
+          correct: `<span class="px-2.5 py-0.5 text-xs font-bold bg-emerald-100 text-emerald-700 rounded-full">✅ Correct</span>`,
+          wrong: `<span class="px-2.5 py-0.5 text-xs font-bold bg-red-100 text-red-700 rounded-full">❌ Wrong</span>`,
+          skipped: `<span class="px-2.5 py-0.5 text-xs font-bold bg-slate-200 text-slate-700 rounded-full">⏭ Skipped</span>`
+        };
+
+        const optionsHtml = qObj.options.map((opt, oIdx) => {
+          let cls = "border-slate-200 bg-slate-50 text-slate-700";
+          let tag = "";
+          if (oIdx === ansIdx) {
+            cls = "border-emerald-500 bg-emerald-50 text-emerald-950 font-semibold";
+            tag = `<span class="text-xs font-bold text-emerald-700 ml-auto">✔ Correct</span>`;
+          } else if (oIdx === chosen && chosen !== ansIdx) {
+            cls = "border-red-500 bg-red-50 text-red-950 font-semibold";
+            tag = `<span class="text-xs font-bold text-red-700 ml-auto">✘ Your Choice</span>`;
+          }
+          return `
+            <div class="px-3 py-2 rounded-lg border text-xs sm:text-sm flex items-center gap-2 ${cls}">
+              <span class="font-bold">(${OPTION_LETTERS[oIdx]})</span>
+              <span>${escapeHtml(opt)}</span>
+              ${tag}
+            </div>
+          `;
+        }).join("");
+
+        const expHi = qObj.explanation_hi
+          ? `<div class="text-xs sm:text-sm text-slate-800"><strong>व्याख्या:</strong> ${escapeHtml(qObj.explanation_hi)}</div>`
+          : "";
+        const expEn = qObj.explanation_en
+          ? `<div class="text-xs sm:text-sm text-slate-700"><strong>Explanation:</strong> ${escapeHtml(qObj.explanation_en)}</div>`
+          : "";
+
+        const card = document.createElement("div");
+        card.className = "border border-slate-200 rounded-2xl p-4 space-y-3 bg-white";
+        card.innerHTML = `
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-extrabold text-blue-900 uppercase">Question ${idx + 1}</span>
+            <div class="flex items-center gap-2">
+              ${badgeMap[outcome]}
+              <button onclick="openReportModal(${qObj.origIndex})" class="text-xs font-semibold text-rose-600 hover:underline">🚩 Report</button>
+            </div>
+          </div>
+          <div class="text-sm sm:text-base font-bold text-slate-900 whitespace-pre-line">${escapeHtml(qObj.q)}</div>
+          <div class="space-y-1.5">${optionsHtml}</div>
+          ${(expHi || expEn) ? `<div class="bg-blue-50 border border-blue-100 rounded-xl p-3 space-y-1">${expHi}${expEn}</div>` : ""}
+        `;
+        listEl.appendChild(card);
+      });
+    }
+
+    function retestFullQuiz() {
+      startQuizSession(state.mode, state.fullQuestions);
+    }
+
+    function retestWrongOnly() {
+      if (!state.lastWrongIndices || state.lastWrongIndices.length === 0) return;
+      startQuizSession(state.mode, state.lastWrongIndices);
+    }
+
+    // =========================================================================
+    // REPORT QUESTION MODAL & API CALL
+    // =========================================================================
+
+    let _reportingQuestionIndex = 0;
+
+    function openReportModal(customOrigIndex = null) {
+      const qObj = customOrigIndex !== null
+        ? state.fullQuestions[customOrigIndex]
+        : state.activeQuestions[state.currentIdx];
+      _reportingQuestionIndex = qObj ? qObj.origIndex : state.currentIdx;
+      document.getElementById("report-q-label").textContent =
+        `Reporting Question #${_reportingQuestionIndex + 1} in Quiz ${state.quizMeta.quiz_id}`;
+      document.getElementById("report-reason").value = "";
+      document.getElementById("report-modal").classList.remove("hidden");
+    }
+
+    function closeReportModal() {
+      document.getElementById("report-modal").classList.add("hidden");
+    }
+
+    async function submitQuestionReport() {
+      const reason = document.getElementById("report-reason").value.trim();
+      const btn = document.getElementById("btn-submit-report");
+      btn.disabled = true;
+      btn.textContent = "Sending...";
+
+      try {
+        const resp = await fetch("/api/report", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            quiz_id: state.quizMeta.quiz_id,
+            question_index: _reportingQuestionIndex,
+            user_id: state.user.id || 0,
+            user_name: state.user.name || "WebApp User",
+            reason: reason || "Reported from CBT WebApp"
+          })
+        });
+        if (!resp.ok) throw new Error("Failed to send report");
+        closeReportModal();
+        alert("🚩 Question reported to Admin. Thank you!");
+      } catch (err) {
+        alert("⚠️ Could not submit report. Please try again.");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Submit Report";
+      }
+    }
+
+    // =========================================================================
+    // HELPERS
+    // =========================================================================
+
+    function escapeHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function formatDuration(totalSecs) {
+      const m = Math.floor(totalSecs / 60);
+      const s = totalSecs % 60;
+      if (m === 0) return `${s}s`;
+      return `${m}m ${s}s`;
+    }
+  </script>
+</body>
+</html>
