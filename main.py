@@ -1,10 +1,11 @@
 import asyncio
+from contextlib import asynccontextmanager
 import html
 import logging
-import signal
 import traceback
-from typing import Any, List
+from typing import Any, AsyncIterator, List
 
+from fastapi import FastAPI
 from telegram import (
     BotCommand,
     InlineKeyboardButton,
@@ -67,7 +68,6 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         username=user.username or "",
     )
 
-    # Handle deep-link parameter: /start quiz_<QUIZ_ID>
     if context.args:
         arg = context.args[0].strip()
         if arg.lower().startswith("quiz_"):
@@ -131,7 +131,6 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             )
             return
 
-    # Standard Bilingual Welcome / Onboarding Screen
     first_name = _esc(user.first_name or "Aspirant")
     rows = [
         [
@@ -275,19 +274,12 @@ def build_telegram_application() -> Application:
         .build()
     )
 
-    # 1. Register Global Whitelist Gatekeeper & Anti-Spam Middleware (group=-100)
     middleware.register_middleware(application)
-
-    # 2. Register Core Onboarding & Help Commands
     application.add_handler(CommandHandler("start", cmd_start))
     application.add_handler(CommandHandler("help", cmd_help))
-
-    # 3. Register Creator, Live Quiz Engine, and Admin Handlers
     handlers_creator.register_creator_handlers(application)
     quiz_engine.register_quiz_engine_handlers(application)
     handlers_admin.register_admin_handlers(application)
-
-    # 4. Register Global Error Handler
     application.add_error_handler(global_error_handler)
 
     return application
@@ -310,19 +302,18 @@ async def _configure_bot_commands(application: Application) -> None:
 
 
 # =============================================================================
-# UNIFIED ASYNC ENTRYPOINT (UVICORN + TELEGRAM BOT POLLING + KEEP-ALIVE)
+# FASTAPI LIFESPAN (COMPATIBLE WITH BOTH `uvicorn main:app` AND `python main.py`)
 # =============================================================================
 
 
-async def run_services() -> None:
-    # 1. Ensure Devanagari fonts & initialize database
+@asynccontextmanager
+async def _lifespan(fastapi_app: FastAPI) -> AsyncIterator[None]:
     config.ensure_fonts()
     if hasattr(database, "init_db"):
         await database.init_db()
     else:
         await db.connect()
 
-    # 2. Build & initialize Telegram Application
     tg_app = build_telegram_application()
     await tg_app.initialize()
     await _configure_bot_commands(tg_app)
@@ -337,38 +328,9 @@ async def run_services() -> None:
     )
     logger.info("Telegram Bot polling started successfully.")
 
-    # 3. Configure Uvicorn server hosting FastAPI app on 0.0.0.0:$PORT
-    uvicorn_config = uvicorn.Config(
-        app=web_server.app,
-        host="0.0.0.0",
-        port=config.PORT,
-        log_level="info",
-        loop="asyncio",
-    )
-    server = uvicorn.Server(uvicorn_config)
-
-    stop_event = asyncio.Event()
-
-    def _handle_shutdown_signal() -> None:
-        logger.info("Shutdown signal received; stopping services gracefully...")
-        server.should_exit = True
-        stop_event.set()
-
-    loop = asyncio.get_running_loop()
-    for sig in (signal.SIGINT, signal.SIGTERM):
-        try:
-            loop.add_signal_handler(sig, _handle_shutdown_signal)
-        except NotImplementedError:
-            pass
-
     pinger_task = asyncio.create_task(web_server.keep_alive_pinger())
-
     try:
-        logger.info(f"Starting FastAPI + CBT WebApp server on 0.0.0.0:{config.PORT}...")
-        await asyncio.gather(
-            server.serve(),
-            pinger_task,
-        )
+        yield
     finally:
         logger.info("Shutting down background tasks, Telegram Bot, and Database...")
         if not pinger_task.done():
@@ -393,8 +355,15 @@ async def run_services() -> None:
         logger.info("All services stopped cleanly.")
 
 
+app: FastAPI = web_server.app
+app.router.lifespan_context = _lifespan
+
+
 if __name__ == "__main__":
-    try:
-        asyncio.run(run_services())
-    except KeyboardInterrupt:
-        pass
+    uvicorn.run(
+        "main:app",
+        host="0.0.0.0",
+        port=config.PORT,
+        workers=1,
+        log_level="info",
+    )
