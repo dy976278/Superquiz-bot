@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: telegram-cbt-quiz-bot
+    env: python
+    region: singapore
+    plan: free
+    buildCommand: pip install --upgrade pip && pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT --workers 1
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: BOT_TOKEN
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: MONGO_URL
+        sync: false
+      - key: ADMIN_ID
+        sync: false
+      - key: ALLOWED_USERS
+        value: ""
+      - key: ALLOWED_USERS_ONLY
+        value: "false"
+      - key: RENDER_URL
+        sync: false
