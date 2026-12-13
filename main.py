@@ -59,8 +59,11 @@ def _webapp_button(label: str, quiz_id: str) -> InlineKeyboardButton | None:
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     message = update.effective_message
     user = update.effective_user
+    chat = update.effective_chat
     if not message or not user:
         return
+
+    is_group = bool(chat and chat.type in ("group", "supergroup"))
 
     await db.upsert_user(
         user_id=user.id,
@@ -72,6 +75,11 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         arg = context.args[0].strip()
         if arg.lower().startswith("quiz_"):
             quiz_id = arg[5:].strip().upper()
+            if is_group and hasattr(quiz_engine, "cmd_launch"):
+                context.args = [quiz_id]
+                await quiz_engine.cmd_launch(update, context)
+                return
+
             quiz_doc = await db.get_quiz(quiz_id)
             if not quiz_doc:
                 await message.reply_text(
@@ -86,12 +94,13 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             neg_str = f"-{neg_mark:.2f}" if neg_mark > 0 else "None (0)"
 
             rows: List[List[InlineKeyboardButton]] = []
-            wa_btn = _webapp_button("🖥️ Open CBT WebApp (Exam / Practice)", quiz_id)
-            if wa_btn:
-                rows.append([wa_btn])
+            if not is_group:
+                wa_btn = _webapp_button("🖥️ Open CBT WebApp (Exam / Practice)", quiz_id)
+                if wa_btn:
+                    rows.append([wa_btn])
 
             bot_username = (context.bot.username or "").strip()
-            if bot_username:
+            if bot_username and not is_group:
                 rows.append(
                     [
                         InlineKeyboardButton(
@@ -143,7 +152,7 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         ],
     ]
 
-    if config.RENDER_URL:
+    if config.RENDER_URL and not is_group:
         recent_public = await db.list_quizzes(public_only=True, limit=1)
         if recent_public:
             sample_qid = recent_public[0]["quiz_id"]
