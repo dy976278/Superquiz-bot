@@ -1,6 +1,7 @@
 import io
 import logging
 import math
+from pathlib import Path
 import textwrap
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
@@ -32,7 +33,7 @@ import config
 logger = logging.getLogger("QuizBotMediaGenerator")
 
 # =============================================================================
-# FONT INITIALIZATION (PILLOW & REPORTLAB WITH NOTOSANSDEVANAGARI)
+# FONT INITIALIZATION (PILLOW & REPORTLAB WITH NOTOSANSDEVANAGARI + DEJAVUSANS)
 # =============================================================================
 
 _RL_FONTS_REGISTERED = False
@@ -90,6 +91,89 @@ def _load_pil_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | Im
     return ImageFont.load_default()
 
 
+def _load_latin_pil_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    mpl_ttf_dir = Path(matplotlib.get_data_path()) / "fonts" / "ttf"
+    if bold:
+        candidates = [
+            mpl_ttf_dir / "DejaVuSans-Bold.ttf",
+            Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+            mpl_ttf_dir / "DejaVuSans.ttf",
+            Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+        ]
+    else:
+        candidates = [
+            mpl_ttf_dir / "DejaVuSans.ttf",
+            Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+            mpl_ttf_dir / "DejaVuSans-Bold.ttf",
+        ]
+    for path in candidates:
+        if path.exists() and path.stat().st_size > 10_000:
+            try:
+                return ImageFont.truetype(str(path), size=size)
+            except Exception:
+                pass
+    return _load_pil_font(size, bold=bold)
+
+
+def _is_devanagari(ch: str) -> bool:
+    return "\u0900" <= ch <= "\u097f"
+
+
+def _split_script_runs(text: str) -> List[Tuple[str, bool]]:
+    if not text:
+        return []
+    runs: List[Tuple[str, bool]] = []
+    cur_buf: List[str] = []
+    cur_is_deva = _is_devanagari(text[0])
+
+    for ch in text:
+        if ch.isspace():
+            cur_buf.append(ch)
+            continue
+        ch_is_deva = _is_devanagari(ch)
+        if ch_is_deva != cur_is_deva and cur_buf:
+            runs.append(("".join(cur_buf), cur_is_deva))
+            cur_buf = [ch]
+            cur_is_deva = ch_is_deva
+        else:
+            cur_buf.append(ch)
+    if cur_buf:
+        runs.append(("".join(cur_buf), cur_is_deva))
+    return runs
+
+
+def _measure_mixed_line(
+    draw: ImageDraw.ImageDraw,
+    line: str,
+    latin_font: ImageFont.FreeTypeFont | ImageFont.ImageFont,
+    deva_font: ImageFont.FreeTypeFont | ImageFont.ImageFont,
+) -> Tuple[int, int]:
+    total_w = 0.0
+    max_h = 0
+    for seg, is_deva in _split_script_runs(line):
+        f = deva_font if is_deva else latin_font
+        total_w += draw.textlength(seg, font=f)
+        bbox = draw.textbbox((0, 0), seg, font=f)
+        max_h = max(max_h, bbox[3] - bbox[1])
+    return int(round(total_w)), max_h
+
+
+def _draw_mixed_line(
+    draw: ImageDraw.ImageDraw,
+    x: int,
+    y: int,
+    line: str,
+    latin_font: ImageFont.FreeTypeFont | ImageFont.ImageFont,
+    deva_font: ImageFont.FreeTypeFont | ImageFont.ImageFont,
+    fill: Tuple[int, int, int] | Tuple[int, int, int, int],
+) -> None:
+    curr_x = float(x)
+    for seg, is_deva in _split_script_runs(line):
+        f = deva_font if is_deva else latin_font
+        draw.text((curr_x, y), seg, font=f, fill=fill)
+        curr_x += draw.textlength(seg, font=f)
+
+
 def _escape_xml(text: Any) -> str:
     s = str(text or "")
     return (
@@ -109,7 +193,9 @@ def _draw_centered_text(
     fill: Tuple[int, int, int] | Tuple[int, int, int, int],
     max_width: Optional[int] = None,
     line_spacing: int = 8,
+    latin_font: Optional[ImageFont.FreeTypeFont | ImageFont.ImageFont] = None,
 ) -> int:
+    l_font = latin_font or _load_latin_pil_font(int(getattr(font, "size", 24)), bold=False)
     lines: List[str] = []
     if max_width:
         avg_char_w = max(8, int(getattr(font, "size", 24) * 0.52))
@@ -122,10 +208,8 @@ def _draw_centered_text(
 
     curr_y = y
     for line in lines:
-        bbox = draw.textbbox((0, 0), line, font=font)
-        w = bbox[2] - bbox[0]
-        h = bbox[3] - bbox[1]
-        draw.text((center_x - w // 2, curr_y), line, font=font, fill=fill)
+        w, h = _measure_mixed_line(draw, line, l_font, font)
+        _draw_mixed_line(draw, center_x - w // 2, curr_y, line, l_font, font, fill)
         curr_y += h + line_spacing
     return curr_y
 
@@ -203,25 +287,34 @@ def generate_winner_certificate(
         draw.ellipse([cx - 18, cy - 18, cx + 18, cy + 18], outline=theme["primary"], width=3)
         draw.ellipse([cx - 7, cy - 7, cx + 7, cy + 7], fill=theme["primary"])
 
-    # Fonts
+    # Fonts (Devanagari + Latin pairs)
     font_title_en = _load_pil_font(56, bold=True)
+    latin_title_en = _load_latin_pil_font(56, bold=True)
     font_title_hi = _load_pil_font(38, bold=True)
+    latin_title_hi = _load_latin_pil_font(38, bold=True)
     font_badge = _load_pil_font(28, bold=True)
+    latin_badge = _load_latin_pil_font(28, bold=True)
     font_sub = _load_pil_font(26, bold=False)
+    latin_sub = _load_latin_pil_font(26, bold=False)
     font_name = _load_pil_font(64, bold=True)
+    latin_name = _load_latin_pil_font(64, bold=True)
     font_quiz = _load_pil_font(36, bold=True)
+    latin_quiz = _load_latin_pil_font(36, bold=True)
     font_metric_val = _load_pil_font(40, bold=True)
+    latin_metric_val = _load_latin_pil_font(40, bold=True)
     font_metric_lbl = _load_pil_font(22, bold=False)
+    latin_metric_lbl = _load_latin_pil_font(22, bold=False)
     font_footer = _load_pil_font(22, bold=False)
+    latin_footer = _load_latin_pil_font(22, bold=False)
 
     cx = width // 2
 
     # Header Title (Bilingual)
     y = _draw_centered_text(
-        draw, cx, 105, "CERTIFICATE OF EXCELLENCE", font_title_en, theme["primary"]
+        draw, cx, 105, "CERTIFICATE OF EXCELLENCE", font_title_en, theme["primary"], latin_font=latin_title_en
     )
     y = _draw_centered_text(
-        draw, cx, y + 4, "उत्कृष्टता प्रमाण पत्र", font_title_hi, theme["secondary"]
+        draw, cx, y + 4, "उत्कृष्टता प्रमाण पत्र", font_title_hi, theme["secondary"], latin_font=latin_title_hi
     )
 
     # Medal Pill Banner
@@ -234,8 +327,8 @@ def generate_winner_certificate(
         outline=theme["primary"],
         width=3,
     )
-    _draw_centered_text(draw, cx, pill_y0 + 12, theme["badge_en"], font_badge, theme["primary"])
-    _draw_centered_text(draw, cx, pill_y0 + 46, theme["badge_hi"], font_metric_lbl, theme["secondary"])
+    _draw_centered_text(draw, cx, pill_y0 + 12, theme["badge_en"], font_badge, theme["primary"], latin_font=latin_badge)
+    _draw_centered_text(draw, cx, pill_y0 + 46, theme["badge_hi"], font_metric_lbl, theme["secondary"], latin_font=latin_metric_lbl)
 
     # Recipient Section
     y = pill_y0 + pill_h + 44
@@ -246,11 +339,12 @@ def generate_winner_certificate(
         "This certificate is proudly awarded to / यह प्रमाण पत्र प्रदान किया जाता है:",
         font_sub,
         (203, 213, 225),
+        latin_font=latin_sub,
     )
 
     clean_name = (user_name or "Participant").strip()[:42]
     y = _draw_centered_text(
-        draw, cx, y + 18, clean_name, font_name, (255, 255, 255), max_width=1300
+        draw, cx, y + 18, clean_name, font_name, (255, 255, 255), max_width=1300, latin_font=latin_name
     )
 
     # Underline beneath winner name
@@ -264,10 +358,11 @@ def generate_winner_certificate(
         "For outstanding performance in / उत्कृष्ट प्रदर्शन हेतु:",
         font_sub,
         (203, 213, 225),
+        latin_font=latin_sub,
     )
     clean_quiz = (quiz_title or "Competitive CBT Quiz").strip()[:85]
     y = _draw_centered_text(
-        draw, cx, y + 10, clean_quiz, font_quiz, theme["secondary"], max_width=1320
+        draw, cx, y + 10, clean_quiz, font_quiz, theme["secondary"], max_width=1320, latin_font=latin_quiz
     )
 
     # 3 Metric Cards (Rank, Score, Accuracy)
@@ -294,20 +389,23 @@ def generate_winner_certificate(
             outline=theme["accent"],
             width=2,
         )
-        _draw_centered_text(draw, bx0 + card_w // 2, card_y0 + 26, m_val, font_metric_val, theme["primary"])
-        _draw_centered_text(draw, bx0 + card_w // 2, card_y0 + 94, m_label, font_metric_lbl, (203, 213, 225))
+        _draw_centered_text(
+            draw, bx0 + card_w // 2, card_y0 + 26, m_val, font_metric_val, theme["primary"], latin_font=latin_metric_val
+        )
+        _draw_centered_text(
+            draw, bx0 + card_w // 2, card_y0 + 94, m_label, font_metric_lbl, (203, 213, 225), latin_font=latin_metric_lbl
+        )
 
     # Footer Date & Verification Line
     date_str = datetime.now(timezone.utc).strftime("%d %B %Y")
-    draw.text((110, height - 118), f"Date / दिनांक: {date_str}", font=font_footer, fill=(180, 192, 210))
+    _draw_mixed_line(
+        draw, 110, height - 118, f"Date / दिनांक: {date_str}", latin_footer, font_footer, (180, 192, 210)
+    )
 
     sig_text = "Verified CBT Assessment Engine"
-    sig_bbox = draw.textbbox((0, 0), sig_text, font=font_footer)
-    draw.text(
-        (width - 110 - (sig_bbox[2] - sig_bbox[0]), height - 118),
-        sig_text,
-        font=font_footer,
-        fill=theme["primary"],
+    sig_w, _ = _measure_mixed_line(draw, sig_text, latin_footer, font_footer)
+    _draw_mixed_line(
+        draw, width - 110 - sig_w, height - 118, sig_text, latin_footer, font_footer, theme["primary"]
     )
 
     buf = io.BytesIO()
@@ -326,14 +424,14 @@ def generate_visual_scorecard(
 ) -> bytes:
     config.ensure_fonts()
 
-    # Register NotoSansDevanagari in Matplotlib if available
+    # Keep DejaVu Sans primary for English and NotoSansDevanagari as fallback for Hindi
     try:
         from matplotlib import font_manager
 
         if config.FONT_REGULAR_PATH.exists():
             font_manager.fontManager.addfont(str(config.FONT_REGULAR_PATH))
             prop = font_manager.FontProperties(fname=str(config.FONT_REGULAR_PATH))
-            plt.rcParams["font.sans-serif"] = [prop.get_name(), "DejaVu Sans"]
+            plt.rcParams["font.sans-serif"] = ["DejaVu Sans", prop.get_name()]
             plt.rcParams["axes.unicode_minus"] = False
     except Exception as exc:
         logger.warning(f"Matplotlib Devanagari font registration warning: {exc}")
