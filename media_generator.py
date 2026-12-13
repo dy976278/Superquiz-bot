@@ -6,73 +6,42 @@ import textwrap
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
+from fpdf import FPDF
 import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from PIL import Image, ImageDraw, ImageFont
-from reportlab.lib import colors
-from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
-from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
-from reportlab.lib.units import mm
-from reportlab.lib.utils import ImageReader
-from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import (
-    Image as RLImage,
-    Paragraph,
-    SimpleDocTemplate,
-    Spacer,
-    Table,
-    TableStyle,
-)
 
 import config
 
 logger = logging.getLogger("QuizBotMediaGenerator")
 
+
 # =============================================================================
-# FONT INITIALIZATION (PILLOW & REPORTLAB WITH NOTOSANSDEVANAGARI + DEJAVUSANS)
+# FONT HELPERS (PILLOW, MATPLOTLIB & FPDF2 WITH NOTOSANSDEVANAGARI + DEJAVUSANS)
 # =============================================================================
 
-_RL_FONTS_REGISTERED = False
-_RL_FONT_REGULAR = "Helvetica"
-_RL_FONT_BOLD = "Helvetica-Bold"
 
-
-def _ensure_reportlab_fonts() -> Tuple[str, str]:
-    global _RL_FONTS_REGISTERED, _RL_FONT_REGULAR, _RL_FONT_BOLD
-    if _RL_FONTS_REGISTERED:
-        return _RL_FONT_REGULAR, _RL_FONT_BOLD
-
-    config.ensure_fonts()
-    reg_path = config.FONT_REGULAR_PATH
-    bold_path = config.FONT_BOLD_PATH
-
-    try:
-        if reg_path.exists() and reg_path.stat().st_size > 10_000:
-            pdfmetrics.registerFont(TTFont("NotoDevanagari", str(reg_path)))
-            _RL_FONT_REGULAR = "NotoDevanagari"
-        if bold_path.exists() and bold_path.stat().st_size > 10_000:
-            pdfmetrics.registerFont(TTFont("NotoDevanagari-Bold", str(bold_path)))
-            _RL_FONT_BOLD = "NotoDevanagari-Bold"
-        elif _RL_FONT_REGULAR == "NotoDevanagari":
-            _RL_FONT_BOLD = "NotoDevanagari"
-
-        if _RL_FONT_REGULAR == "NotoDevanagari":
-            pdfmetrics.registerFontFamily(
-                "NotoDevanagari",
-                normal="NotoDevanagari",
-                bold=_RL_FONT_BOLD,
-                italic="NotoDevanagari",
-                boldItalic=_RL_FONT_BOLD,
-            )
-        _RL_FONTS_REGISTERED = True
-    except Exception as exc:
-        logger.warning(f"ReportLab Devanagari font registration fallback: {exc}")
-
-    return _RL_FONT_REGULAR, _RL_FONT_BOLD
+def _find_dejavu_font(bold: bool = False) -> Optional[Path]:
+    mpl_ttf_dir = Path(matplotlib.get_data_path()) / "fonts" / "ttf"
+    if bold:
+        candidates = [
+            mpl_ttf_dir / "DejaVuSans-Bold.ttf",
+            Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+            mpl_ttf_dir / "DejaVuSans.ttf",
+            Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+        ]
+    else:
+        candidates = [
+            mpl_ttf_dir / "DejaVuSans.ttf",
+            Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+            mpl_ttf_dir / "DejaVuSans-Bold.ttf",
+        ]
+    for path in candidates:
+        if path.exists() and path.stat().st_size > 10_000:
+            return path
+    return None
 
 
 def _load_pil_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
@@ -92,26 +61,12 @@ def _load_pil_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | Im
 
 
 def _load_latin_pil_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
-    mpl_ttf_dir = Path(matplotlib.get_data_path()) / "fonts" / "ttf"
-    if bold:
-        candidates = [
-            mpl_ttf_dir / "DejaVuSans-Bold.ttf",
-            Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
-            mpl_ttf_dir / "DejaVuSans.ttf",
-            Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
-        ]
-    else:
-        candidates = [
-            mpl_ttf_dir / "DejaVuSans.ttf",
-            Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
-            mpl_ttf_dir / "DejaVuSans-Bold.ttf",
-        ]
-    for path in candidates:
-        if path.exists() and path.stat().st_size > 10_000:
-            try:
-                return ImageFont.truetype(str(path), size=size)
-            except Exception:
-                pass
+    path = _find_dejavu_font(bold=bold)
+    if path:
+        try:
+            return ImageFont.truetype(str(path), size=size)
+        except Exception:
+            pass
     return _load_pil_font(size, bold=bold)
 
 
@@ -172,16 +127,6 @@ def _draw_mixed_line(
         f = deva_font if is_deva else latin_font
         draw.text((curr_x, y), seg, font=f, fill=fill)
         curr_x += draw.textlength(seg, font=f)
-
-
-def _escape_xml(text: Any) -> str:
-    s = str(text or "")
-    return (
-        s.replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace('"', "&quot;")
-    )
 
 
 def _draw_centered_text(
@@ -625,8 +570,38 @@ def generate_visual_scorecard(
 
 
 # =============================================================================
-# 3. BRANDED TEST PDF GENERATOR (3 LAYOUT STYLES + WATERMARK + LOGO + HINDI)
+# 3. BRANDED TEST PDF GENERATOR (FPDF2 + UHARFBUZZ — PERFECT HINDI + ENGLISH)
 # =============================================================================
+
+
+class _BrandedQuizPDF(FPDF):
+    def __init__(self, footer_title: str, watermark_text: str, base_font: str) -> None:
+        super().__init__(orientation="P", unit="mm", format="A4")
+        self._footer_title = footer_title
+        self._watermark_text = watermark_text
+        self._base_font = base_font
+
+    def header(self) -> None:
+        if not self._watermark_text:
+            return
+        try:
+            self.set_text_color(228, 232, 240)
+            wm_size = 38 if len(self._watermark_text) <= 22 else 28
+            self.set_font(self._base_font, "B", wm_size)
+            with self.rotation(38, x=self.w / 2.0, y=self.h / 2.0):
+                self.set_xy(10, self.h / 2.0 - 10)
+                self.cell(self.w - 20, 20, self._watermark_text, align="C")
+            self.set_text_color(15, 23, 42)
+        except Exception:
+            pass
+
+    def footer(self) -> None:
+        self.set_y(-12)
+        self.set_font(self._base_font, "", 8.5)
+        self.set_text_color(100, 116, 139)
+        self.cell(0, 6, self._footer_title[:65], align="L")
+        self.set_y(-12)
+        self.cell(0, 6, f"Page {self.page_no()}", align="R")
 
 
 def generate_branded_test_pdf(
@@ -637,238 +612,139 @@ def generate_branded_test_pdf(
     watermark_text: str = "",
     logo_bytes: Optional[bytes] = None,
 ) -> bytes:
-    reg_font, bold_font = _ensure_reportlab_fonts()
+    config.ensure_fonts()
     style_mode = int(layout_style) if int(layout_style) in (1, 2, 3) else 1
 
-    buf = io.BytesIO()
-    doc = SimpleDocTemplate(
-        buf,
-        pagesize=A4,
-        leftMargin=16 * mm,
-        rightMargin=16 * mm,
-        topMargin=16 * mm,
-        bottomMargin=16 * mm,
-        title=header_title or quiz_data.get("title", "CBT Practice Set"),
-    )
+    top_series = (series_name or quiz_data.get("topic") or "COMPETITIVE EXAM TEST SERIES").strip()
+    top_title = (header_title or quiz_data.get("title") or "Practice Question Paper").strip()
+    wm_clean = (watermark_text or top_series or "").strip()
 
-    styles = getSampleStyleSheet()
-    style_series = ParagraphStyle(
-        "SeriesHeader",
-        parent=styles["Normal"],
-        fontName=bold_font,
-        fontSize=10,
-        leading=14,
-        textColor=colors.HexColor("#1D4ED8"),
-        alignment=TA_CENTER,
-        spaceAfter=2,
-    )
-    style_main_title = ParagraphStyle(
-        "MainTitle",
-        parent=styles["Title"],
-        fontName=bold_font,
-        fontSize=16,
-        leading=21,
-        textColor=colors.HexColor("#0F172A"),
-        alignment=TA_CENTER,
-        spaceAfter=4,
-    )
-    style_meta = ParagraphStyle(
-        "MetaInfo",
-        parent=styles["Normal"],
-        fontName=reg_font,
-        fontSize=9.5,
-        leading=13,
-        textColor=colors.HexColor("#475569"),
-        alignment=TA_CENTER,
-        spaceAfter=8,
-    )
-    style_question = ParagraphStyle(
-        "QuestionText",
-        parent=styles["Normal"],
-        fontName=bold_font,
-        fontSize=10.5,
-        leading=15,
-        textColor=colors.HexColor("#0F172A"),
-        spaceBefore=6,
-        spaceAfter=4,
-    )
-    style_option = ParagraphStyle(
-        "OptionText",
-        parent=styles["Normal"],
-        fontName=reg_font,
-        fontSize=10,
-        leading=14,
-        leftIndent=12,
-        textColor=colors.HexColor("#1E293B"),
-        spaceAfter=2,
-    )
-    style_option_correct = ParagraphStyle(
-        "OptionCorrectText",
-        parent=styles["Normal"],
-        fontName=bold_font,
-        fontSize=10,
-        leading=14,
-        leftIndent=12,
-        textColor=colors.HexColor("#15803D"),
-        backColor=colors.HexColor("#DCFCE7"),
-        spaceAfter=2,
-    )
-    style_answer_line = ParagraphStyle(
-        "AnswerLine",
-        parent=styles["Normal"],
-        fontName=bold_font,
-        fontSize=10,
-        leading=14,
-        leftIndent=12,
-        textColor=colors.HexColor("#15803D"),
-        spaceBefore=2,
-        spaceAfter=3,
-    )
-    style_explanation = ParagraphStyle(
-        "ExplanationBox",
-        parent=styles["Normal"],
-        fontName=reg_font,
-        fontSize=9.5,
-        leading=13.5,
-        leftIndent=12,
-        rightIndent=8,
-        textColor=colors.HexColor("#1E3A8A"),
-        backColor=colors.HexColor("#EFF6FF"),
-        borderPadding=(5, 6, 5, 6),
-        spaceBefore=3,
-        spaceAfter=6,
-    )
+    dejavu_reg = _find_dejavu_font(bold=False)
+    dejavu_bold = _find_dejavu_font(bold=True) or dejavu_reg
+    noto_reg = config.FONT_REGULAR_PATH if config.FONT_REGULAR_PATH.exists() else None
+    noto_bold = config.FONT_BOLD_PATH if config.FONT_BOLD_PATH.exists() else noto_reg
 
-    story: List[Any] = []
+    base_font = "DejaVu" if dejavu_reg else ("NotoDeva" if noto_reg else "Helvetica")
+    pdf = _BrandedQuizPDF(footer_title=top_title, watermark_text=wm_clean, base_font=base_font)
+    pdf.set_auto_page_break(auto=True, margin=16)
+    pdf.set_margins(15, 15, 15)
+
+    try:
+        pdf.set_text_shaping(True)
+    except Exception as exc:
+        logger.warning(f"FPDF2 text shaping fallback: {exc}")
+
+    if dejavu_reg:
+        pdf.add_font("DejaVu", "", str(dejavu_reg))
+        pdf.add_font("DejaVu", "B", str(dejavu_bold))
+    if noto_reg:
+        pdf.add_font("NotoDeva", "", str(noto_reg))
+        pdf.add_font("NotoDeva", "B", str(noto_bold))
+
+    if dejavu_reg and noto_reg:
+        pdf.set_fallback_fonts(["NotoDeva"])
+
+    pdf.add_page()
+    content_w = pdf.w - 30
 
     # Optional Logo at top
     if logo_bytes:
         try:
-            logo_reader = ImageReader(io.BytesIO(logo_bytes))
-            iw, ih = logo_reader.getSize()
-            max_h = 18 * mm
-            scale = max_h / float(ih) if ih > 0 else 1.0
-            rl_logo = RLImage(io.BytesIO(logo_bytes), width=iw * scale, height=max_h)
-            rl_logo.hAlign = "CENTER"
-            story.append(rl_logo)
-            story.append(Spacer(1, 4))
+            logo_stream = io.BytesIO(logo_bytes)
+            pdf.image(logo_stream, x=(pdf.w - 22) / 2.0, h=18)
+            pdf.ln(3)
         except Exception as exc:
             logger.warning(f"Skipping invalid logo_bytes in PDF generation: {exc}")
 
-    # Branded Header Banner
-    top_series = (series_name or quiz_data.get("topic") or "COMPETITIVE EXAM TEST SERIES").strip()
-    top_title = (header_title or quiz_data.get("title") or "Practice Question Paper").strip()
+    # Branded Header Box
     questions = quiz_data.get("questions", [])
     timer_sec = int(quiz_data.get("timer", 30))
     neg_mark = float(quiz_data.get("negative_marking", 0.0))
-
-    header_rows: List[List[Any]] = []
-    if top_series:
-        header_rows.append([Paragraph(_escape_xml(top_series.upper()), style_series)])
-    header_rows.append([Paragraph(_escape_xml(top_title), style_main_title)])
     meta_line = (
         f"Total Questions: {len(questions)}  |  Timer: {timer_sec}s/Q  |  "
-        f"Negative Marking: -{neg_mark:.2f}  |  Quiz ID: {_escape_xml(quiz_data.get('quiz_id', 'CBT'))}"
+        f"Negative Marking: -{neg_mark:.2f}  |  Quiz ID: {quiz_data.get('quiz_id', 'CBT')}"
     )
-    header_rows.append([Paragraph(meta_line, style_meta)])
 
-    header_table = Table(header_rows, colWidths=[doc.width])
-    header_table.setStyle(
-        TableStyle(
-            [
-                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F8FAFC")),
-                ("BOX", (0, 0), (-1, -1), 1.2, colors.HexColor("#1D4ED8")),
-                ("TOPPADDING", (0, 0), (-1, -1), 6),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
-                ("LEFTPADDING", (0, 0), (-1, -1), 10),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 10),
-            ]
-        )
-    )
-    story.append(header_table)
-    story.append(Spacer(1, 10))
+    box_y0 = pdf.get_y()
+    pdf.set_fill_color(248, 250, 252)
+    pdf.set_draw_color(29, 78, 216)
+    pdf.set_line_width(0.5)
+
+    pdf.set_y(box_y0 + 3)
+    if top_series:
+        pdf.set_font(base_font, "B", 10)
+        pdf.set_text_color(29, 78, 216)
+        pdf.multi_cell(content_w, 5.5, top_series.upper(), align="C")
+
+    pdf.set_font(base_font, "B", 15)
+    pdf.set_text_color(15, 23, 42)
+    pdf.multi_cell(content_w, 7.5, top_title, align="C")
+
+    pdf.set_font(base_font, "", 9)
+    pdf.set_text_color(71, 85, 105)
+    pdf.multi_cell(content_w, 5.5, meta_line, align="C")
+    box_y1 = pdf.get_y() + 3
+    pdf.rect(15, box_y0, content_w, box_y1 - box_y0, style="D")
+    pdf.set_y(box_y1 + 6)
 
     # Render Questions according to Layout Style (1, 2, or 3)
     opt_letters = ["A", "B", "C", "D"]
     for idx, item in enumerate(questions, start=1):
-        q_text = _escape_xml(item.get("q", ""))
+        q_text = str(item.get("q", "")).strip()
         options = item.get("options", ["", "", "", ""])
         ans_idx = int(item.get("answer_idx", 0))
         if ans_idx < 0 or ans_idx >= len(options):
             ans_idx = 0
 
-        story.append(Paragraph(f"Q{idx}. {q_text}", style_question))
+        pdf.set_x(15)
+        pdf.set_font(base_font, "B", 10.5)
+        pdf.set_text_color(15, 23, 42)
+        pdf.multi_cell(content_w, 6, f"Q{idx}. {q_text}")
+        pdf.ln(1)
 
         for o_idx in range(min(4, len(options))):
             letter = opt_letters[o_idx]
-            opt_val = _escape_xml(options[o_idx])
+            opt_val = str(options[o_idx]).strip()
+            pdf.set_x(20)
             if style_mode == 1 and o_idx == ans_idx:
-                story.append(
-                    Paragraph(f"({letter}) {opt_val}  ✔", style_option_correct)
-                )
+                pdf.set_font(base_font, "B", 10)
+                pdf.set_text_color(21, 128, 61)
+                pdf.set_fill_color(220, 252, 231)
+                pdf.multi_cell(content_w - 5, 6, f"({letter}) {opt_val}  [Correct]", fill=True)
             else:
-                story.append(Paragraph(f"({letter}) {opt_val}", style_option))
+                pdf.set_font(base_font, "", 10)
+                pdf.set_text_color(30, 41, 59)
+                pdf.multi_cell(content_w - 5, 5.8, f"({letter}) {opt_val}")
 
         correct_letter = opt_letters[ans_idx] if ans_idx < 4 else "A"
-        correct_opt_text = _escape_xml(options[ans_idx]) if options else ""
+        correct_opt_text = str(options[ans_idx]).strip() if options else ""
 
-        if style_mode == 2:
-            story.append(
-                Paragraph(
-                    f"Answer: ({correct_letter}) {correct_opt_text}",
-                    style_answer_line,
-                )
-            )
-        elif style_mode == 3:
-            story.append(
-                Paragraph(
-                    f"Answer: ({correct_letter}) {correct_opt_text}",
-                    style_answer_line,
-                )
-            )
+        if style_mode in (2, 3):
+            pdf.ln(1)
+            pdf.set_x(20)
+            pdf.set_font(base_font, "B", 10)
+            pdf.set_text_color(21, 128, 61)
+            pdf.multi_cell(content_w - 5, 5.8, f"Answer: ({correct_letter}) {correct_opt_text}")
+
+        if style_mode == 3:
             exp_hi = str(item.get("explanation_hi", "")).strip()
             exp_en = str(item.get("explanation_en", "")).strip()
-            exp_parts: List[str] = []
+            exp_lines: List[str] = []
             if exp_hi:
-                exp_parts.append(f"<b>व्याख्या (Hindi):</b> {_escape_xml(exp_hi)}")
+                exp_lines.append(f"व्याख्या (Hindi): {exp_hi}")
             if exp_en:
-                exp_parts.append(f"<b>Explanation (English):</b> {_escape_xml(exp_en)}")
-            if not exp_parts:
-                exp_parts.append(
-                    f"<b>Explanation:</b> Correct option is ({correct_letter}) {correct_opt_text}."
+                exp_lines.append(f"Explanation (English): {exp_en}")
+            if not exp_lines:
+                exp_lines.append(
+                    f"Explanation: Correct option is ({correct_letter}) {correct_opt_text}."
                 )
-            story.append(Paragraph("<br/>".join(exp_parts), style_explanation))
+            pdf.ln(1)
+            pdf.set_x(20)
+            pdf.set_font(base_font, "", 9.5)
+            pdf.set_text_color(30, 58, 138)
+            pdf.set_fill_color(239, 246, 255)
+            pdf.multi_cell(content_w - 5, 5.5, "\n".join(exp_lines), fill=True)
 
-        story.append(Spacer(1, 5))
+        pdf.ln(4)
 
-    # Page Canvas Hook: Diagonal Semi-Transparent Watermark + Page Footer
-    wm_clean = (watermark_text or top_series or "").strip()
-
-    def _draw_page_decorations(canvas_obj: Any, doc_obj: Any) -> None:
-        canvas_obj.saveState()
-        page_w, page_h = A4
-
-        # Diagonal semi-transparent watermark
-        if wm_clean:
-            canvas_obj.saveState()
-            canvas_obj.translate(page_w / 2.0, page_h / 2.0)
-            canvas_obj.rotate(38)
-            try:
-                canvas_obj.setFillAlpha(0.11)
-            except Exception:
-                pass
-            canvas_obj.setFillColor(colors.HexColor("#64748B"))
-            wm_font_size = 44 if len(wm_clean) <= 22 else 32
-            canvas_obj.setFont(bold_font, wm_font_size)
-            canvas_obj.drawCentredString(0, 0, wm_clean)
-            canvas_obj.restoreState()
-
-        # Subtle footer with page number
-        canvas_obj.setFont(reg_font, 8.5)
-        canvas_obj.setFillColor(colors.HexColor("#64748B"))
-        canvas_obj.drawString(16 * mm, 10 * mm, top_title[:65])
-        canvas_obj.drawRightString(page_w - 16 * mm, 10 * mm, f"Page {doc_obj.page}")
-        canvas_obj.restoreState()
-
-    doc.build(story, onFirstPage=_draw_page_decorations, onLaterPages=_draw_page_decorations)
-    return buf.getvalue()
+    return bytes(pdf.output())
