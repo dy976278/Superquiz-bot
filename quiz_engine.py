@@ -183,8 +183,16 @@ def _format_leaderboard_text(session: Dict[str, Any], is_final: bool = False) ->
     medals = {1: "🥇", 2: "🥈", 3: "🥉"}
     for idx, p in enumerate(ranked[:25], start=1):
         rank_badge = medals.get(idx, f"<b>#{idx}</b>")
-        attempted = int(p["correct"]) + int(p["wrong"])
-        acc = (float(p["correct"]) / attempted * 100.0) if attempted > 0 else 0.0
+        correct = int(p.get("correct", 0))
+        wrong = int(p.get("wrong", 0))
+        unattempted = int(p.get("unattempted", 0))
+        attempted = correct + wrong
+        acc = (float(correct) / attempted * 100.0) if attempted > 0 else 0.0
+
+        total_time = float(p.get("total_time", 0.0))
+        total_qs_tracked = max(1, attempted + unattempted)
+        avg_time = total_time / total_qs_tracked
+
         user_link = _format_user_display(p)
         score_str = f"{float(p['score']):.2f}" if mode == 1 else f"{int(round(float(p['score'])))}"
 
@@ -198,8 +206,9 @@ def _format_leaderboard_text(session: Dict[str, Any], is_final: bool = False) ->
             extra = f" |{status_tag}"
 
         lines.append(
-            f"{rank_badge} {user_link} — <b>{score_str} pts</b> "
-            f"(✅{p['correct']} ❌{p['wrong']} | {acc:.1f}%){extra}"
+            f"{rank_badge} {user_link} — <b>{score_str} pts</b>{extra}\n"
+            f"   ✅ Correct: <b>{correct}</b> | ❌ Incorrect: <b>{wrong}</b> | 🎯 Accuracy: <b>{acc:.1f}%</b>\n"
+            f"   ⏱ Total Time: <b>{total_time:.1f}s</b> | ⚡ Avg Time: <b>{avg_time:.2f}s/Q</b>"
         )
 
     return "\n".join(lines)
