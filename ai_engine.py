@@ -14,7 +14,7 @@ import config
 
 logger = logging.getLogger("QuizBotAIEngine")
 
-MODEL_NAME = "gemini-2.5-flash"
+MODEL_NAME = "gemini-4-hydrogen"
 T = TypeVar("T")
 
 
