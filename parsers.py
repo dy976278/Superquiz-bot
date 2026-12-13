@@ -22,23 +22,23 @@ _EMOJI_NOISE_RE = re.compile(
 _QUESTION_START_RE = re.compile(
     r"^\s*(?:[\*\-\•\👉\📌\🔹\🔸\❓\📝]+\s*)?"
     r"(?:Q(?:ue(?:stion)?)?\.?\s*\d+|प्रश्न\s*(?:सं\.?|संख्या)?\s*\d+|प्र\.?\s*\d+|\[\d+\]|\d+)"
-    r"\s*[\.\)\:\-\]]\s*(.+)$",
+    r"\s*[\.\)\:\u0903\-\]]\s*(.+)$",
     re.IGNORECASE,
 )
 
-# Matches standalone answer line: Ans: B, Answer: (C), Correct Answer - D, उत्तर: B, सही उत्तर: (क), Ans - 2
+# Matches standalone answer line: Ans: B, Answer: (C), सही उत्तरः (B), उत्तर: B, सही उत्तर: (क), Ans - 2
 _ANSWER_LINE_RE = re.compile(
     r"^\s*(?:[\*\-\•\✅\✔\☑️\🎯\👉\🔑\💡]+\s*)?"
     r"(?:Correct\s+Ans(?:wer)?|Ans(?:wer)?|Key|सही\s*उत्तर|उत्तर|उ\.?)"
-    r"\s*[\:\-\=\>\)]\s*\(?([A-Da-d1-4कखगघ])\)?(?:[\.\)\s\-]+(.*))?$",
+    r"\s*[\:\u0903\-\=\>\)]\s*\(?([A-Da-d1-4कखगघ])\)?(?:[\.\)\s\-]+(.*))?$",
     re.IGNORECASE,
 )
 
-# Matches explanation line: Exp: ..., Explanation: ..., Sol: ..., Solution: ..., व्याख्या: ..., हल: ...
+# Matches explanation line: Exp: ..., Explanation: ..., व्याख्याः ..., व्याख्या: ..., हल: ...
 _EXPLANATION_LINE_RE = re.compile(
     r"^\s*(?:[\*\-\•\💡\📖\📝\🔍]+\s*)?"
     r"(?:Exp(?:lanation)?|Sol(?:ution)?|Note|व्याख्या|स्पष्टीकरण|हल|विवरण)"
-    r"\s*[\:\-\=\>]\s*(.+)$",
+    r"\s*[\:\u0903\-\=\>]\s*(.+)$",
     re.IGNORECASE,
 )
 
@@ -494,7 +494,7 @@ async def parse_pdf_file(file_bytes: bytes, max_ocr_pages: int = 30) -> List[Dic
             finally:
                 doc_fallback.close()
 
-    # 2. Process scanned/image-based pages in batches via Gemini 2.5 Flash Vision OCR
+    # 2. Process scanned/image-based pages in batches via Gemini Vision OCR
     if scanned_page_images:
         logger.info(f"Sending {len(scanned_page_images)} scanned PDF page(s) to Gemini Vision OCR...")
         ocr_mcqs = await ai_engine.extract_mcq_from_image(scanned_page_images)
